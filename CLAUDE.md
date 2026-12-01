@@ -201,3 +201,33 @@ beyond that.
   report alone. `--log` on `simulate --model prediction` defaults to
   off — only the prediction a user actually intends to test in the wet
   lab should ever enter this ledger, not every parameter-sweep run.
+- **Validation harness (`src/acheron/validation/`, `acheron validate ...`)**
+  tests the predictions and the extraction layer. Every output is
+  retrospective or an internal-consistency check, labelled as such, and
+  written to `data_dir/validation/`. It never imports or writes
+  `rag/ledger.py`, so no number from it can be mistaken for the ledger
+  track record. Rules specific to it:
+  - Benchmark cases come from a person, from published experiments, each
+    with a citation and a verbatim outcome quote. Never author cases
+    yourself, and never label the gold set yourself (labels must be
+    human). `ParameterRecord.paper_date` is copied verbatim from chunk
+    metadata and is the only thing the temporal holdout trusts; records
+    without one are excluded, never guessed.
+  - `simulate_grn()`'s `placeholder_rate_constant` dial only ever changes
+    UNCITED edges. Cited rate constants keep their verbatim value.
+  - `validation/ghk.py` checks physics only. BETSE and GHK disagreeing is a
+    finding to report, not a reason to tune either side until they agree.
+    Run `acheron validate ghk --channel-class Na --null-control` after
+    touching `betse_model.py`.
+  - Observed result (BETSE 1.5.0, default config, `max_dm_fraction=0.5`,
+    measured 2026-12-01 with `run_ghk_check`): K agrees in sign (BETSE
+    +24.3 mV, GHK +14.6 mV resting-Dm variant, +13.2 mV active-channel
+    variant). Na DISAGREES in sign (BETSE +26.7 mV, GHK -16.0 mV and 0.0
+    mV for the two variants). The Na null control (fraction 1.0) gave
+    -0.001 mV, so the perturbation plumbing is not the cause. The cause is
+    not established. Until it is, treat MODE 6's Na bioelectric deltas as
+    unexplained by simple GHK physics, not as a validated result.
+  - Not done, on purpose: replacing `infer_channel_class()`'s keyword match
+    with IUPHAR/BPS Guide to Pharmacology. Its web services returned HTTP
+    401 "API key is missing" when probed without a registered key, so the
+    real response shape could not be verified. Do not guess it.

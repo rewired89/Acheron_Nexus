@@ -426,6 +426,7 @@ def simulate_grn(
     n_points: int = DEFAULT_N_POINTS,
     max_hops: int = DEFAULT_MAX_HOPS,
     decay_rate: float = DEFAULT_DECAY_RATE,
+    placeholder_rate_constant: float = DEFAULT_RATE_CONSTANT,
     params_dir: Optional[Path] = None,
 ) -> GRNSimulationResult:
     """Simulate the downstream effect of knocking down `perturbation_gene`
@@ -453,6 +454,11 @@ def simulate_grn(
 
     warnings: list[str] = []
     edges_all = [e for e in (_edge_from_record(r) for r in records) if e is not None]
+    # Only UNCITED edges ever take the placeholder; a cited rate is never touched.
+    # Exposed so validation/sensitivity.py can vary the placeholder as a dial.
+    for e in edges_all:
+        if not e["rate_cited"]:
+            e["rate_constant"] = placeholder_rate_constant
     deduped_edges = _dedup_edges(edges_all)
 
     display_by_norm: dict[str, str] = {}
@@ -489,7 +495,7 @@ def simulate_grn(
 
     unknown_parameters = [
         f"{e['source_gene']} -[{e['relationship_type']}]-> {e['target_gene']}: no cited "
-        f"rate/affinity value, used placeholder rate_constant={DEFAULT_RATE_CONSTANT} "
+        f"rate/affinity value, used placeholder rate_constant={placeholder_rate_constant} "
         f"(record {e['record_id']}, paper {e['paper_id']})"
         for e in included_edges if not e["rate_cited"]
     ]
@@ -555,10 +561,10 @@ def simulate_grn(
     if n_total > n_cited:
         notes.append(
             f"This network includes at least one edge using the placeholder "
-            f"rate_constant={DEFAULT_RATE_CONSTANT} against decay_rate={decay_rate} "
+            f"rate_constant={placeholder_rate_constant} against decay_rate={decay_rate} "
             f"-- since that placeholder isn't calibrated to any real timescale, a "
             f"gene driven mostly by uncited edges can show a deviation amplified by "
-            f"roughly rate_constant/decay_rate (~{DEFAULT_RATE_CONSTANT / decay_rate:.0f}x) "
+            f"roughly rate_constant/decay_rate (~{placeholder_rate_constant / decay_rate:.0f}x) "
             f"per hop, compounding across a multi-hop chain. A large trajectory swing "
             f"in an uncited-heavy network reflects this placeholder ratio, not a "
             f"calibrated biological magnitude -- confidence_score above already "

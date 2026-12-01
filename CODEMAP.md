@@ -70,6 +70,18 @@ whether the source is keyless).
 | `bio_units.py` | Biological Information Module (BIM) quantitative spec framework |
 | `ledger.py` | Persistent log of discovery-loop findings (the "Ledger" tab), plus predicted-vs-actual tracking for MODE 6 predictions: `record_prediction()` logs a prediction's organism/gene/confidence/cited-vs-total counts BEFORE a real test runs; `record_actual_outcome()` attaches a real, manually-entered result afterward (refuses to touch a non-prediction entry or silently overwrite one already resolved); `compute_accuracy_report()` computes real predicted-vs-actual accuracy — by organism and by confidence tier — over ONLY entries that went through both calls (see `acheron report --accuracy`). Takes plain values, not `PredictionModeResult`, so this stays a light leaf module `rag/hypothesis_engine.py` depends on, not the reverse. |
 
+## `validation/` — retrospective and internal-consistency checks (NOT the ledger track record)
+
+| File | Purpose |
+|---|---|
+| `stats.py` | Dependency-free Wilson interval, seeded bootstrap CI, Brier score, per-group reliability, tier-ordering check, Cohen's kappa, precision/recall. `SMALL_N_THRESHOLD = 20` drives the small-sample warning. |
+| `benchmark.py` | Blind, temporally held-out benchmark of the GRN leg. A person supplies cases from published experiments (each needs a citation and a verbatim outcome quote; none ship with the repo, `case_template()` is deliberately invalid until filled). The corpus is frozen to `ParameterRecord.paper_date` strictly before each experiment date (undated records excluded, partial dates resolved to their latest possible day) and SHA-256 hashed. Phase 1 predicts from a `PredictionInput` that has no outcome fields and writes predictions to disk before phase 2 scores them. Baselines: always-no_change, random expected accuracy, keyword-only cited-sign read. Reports accuracy with Wilson intervals (abstention counted wrong AND answered-only), per-tier reliability, tier ordering, Brier with an explicit caveat. Every report carries `BANNER`; nothing here imports or writes `rag/ledger.py`. |
+| `ghk.py` | Goldman-Hodgkin-Katz analytic check of `simulation/betse_model.py`. Reads concentrations, resting `Dm_*`, init-active dynamic channels and temperature from a real generated BETSE config; reports sign agreement against two analytic variants (resting Dm scaled, or init-active dynamic channels scaled) and an optional fraction=1.0 null control. Validates physics only; Na/K only (Ca is divalent and refused). |
+| `sensitivity.py` | SALib Morris/Sobol over `decay_rate`, `knockdown_fraction`, and `placeholder_rate_constant` (applied to UNCITED edges only). Reports whether the headline effect is driven by an unmeasured dial. Cited rate constants are held at their cited values, not varied. Optional dependency: `pip install -e ".[validation]"`. |
+| `gold.py` | Human-labelled extraction gold set. `sample_gold_set` draws seeded, source-stratified chunks (including zero-record chunks, needed for recall) into a blank labelling file; `score_gold` refuses unlabelled files and reports precision, recall (with Wilson intervals, per source), numeric-value precision, and Cohen's kappa for two labellers. Labels must come from a person. |
+
+CLI: `acheron validate benchmark-template | benchmark | ghk | sensitivity | gold-sample | gold-score`. Reports land in `data_dir/validation/`.
+
 ## `reasoning/` — standalone quantitative/simulation modules (numbered per an internal spec)
 
 Independent analytical modules (denram, freeze_thaw, heterogeneity, homeostatic,

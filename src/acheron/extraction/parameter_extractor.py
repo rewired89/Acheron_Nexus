@@ -119,6 +119,10 @@ class ParameterRecord(BaseModel):
     confidence_score: float = 0.0
     confidence_breakdown: dict = Field(default_factory=dict)
     heuristic: bool = False
+    # Publication/record date copied verbatim from the chunk's own metadata
+    # ("" when the source recorded none). Used only by validation/benchmark.py
+    # to freeze the corpus before an experiment's date; never inferred.
+    paper_date: str = ""
 
 
 # ======================================================================
@@ -440,6 +444,7 @@ def extract_from_chunk(chunk: TextChunk) -> list[ParameterRecord]:
             confidence_score=total,
             confidence_breakdown=breakdown,
             heuristic=is_heuristic,
+            paper_date=str((chunk.metadata or {}).get("date", "") or ""),
         ))
     return records
 

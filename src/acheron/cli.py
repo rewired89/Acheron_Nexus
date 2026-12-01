@@ -1681,6 +1681,128 @@ def serve(host: str | None, port: int | None) -> None:
 
 
 # ======================================================================
+# VALIDATE — retrospective / internal-consistency checks
+# (never the ledger track record; see validation/__init__.py)
+# ======================================================================
+@main.group()
+def validate() -> None:
+    """Validation harness: benchmark, GHK physics check, sensitivity, gold set.
+
+    Everything here is retrospective or an internal-consistency check. The only
+    real predictive accuracy is `acheron report --accuracy`.
+    """
+
+
+@validate.command("benchmark-template")
+@click.argument("output", type=click.Path(dir_okay=False))
+def validate_benchmark_template(output: str) -> None:
+    """Write a deliberately-invalid case file for a person to fill with REAL cited cases."""
+    from acheron.validation.benchmark import case_template
+
+    Path(output).write_text(json.dumps(case_template(), indent=2), encoding="utf-8")
+    console.print(f"Template written to {output}. Replace every FILL IN field; it will not load until you do.")
+
+
+@validate.command("benchmark")
+@click.argument("cases_file", type=click.Path(exists=True, dir_okay=False))
+def validate_benchmark(cases_file: str) -> None:
+    """Blind, temporally-held-out benchmark of the GRN leg against published outcomes."""
+    from acheron.extraction.parameter_extractor import ParameterStore
+    from acheron.simulation.grn_model import GRNBackendUnavailable
+    from acheron.validation.benchmark import run_benchmark, load_cases
+
+    try:
+        cases = load_cases(Path(cases_file))
+    except ValueError as e:
+        console.print(f"[red]{e}[/]")
+        return
+    records = ParameterStore().list_records()
+    out_dir = get_settings().data_dir / "validation"
+    try:
+        report, pred_path, report_path = run_benchmark(cases, records, out_dir)
+    except GRNBackendUnavailable as e:
+        console.print(f"[red]{e}[/]")
+        return
+    console.print(f"[bold yellow]{report['banner']}[/]")
+    if report["small_n_warning"]:
+        console.print(f"[yellow]{report['small_n_warning']}[/]")
+    console.print_json(json.dumps({k: report[k] for k in ("model", "baselines", "calibration")}))
+    console.print(f"Predictions (written before scoring): {pred_path}\nReport: {report_path}")
+
+
+@validate.command("ghk")
+@click.option("--channel-class", type=click.Choice(["Na", "K"]), required=True)
+@click.option("--max-dm-fraction", default=0.5, show_default=True, type=float)
+@click.option("--null-control", is_flag=True, help="Also run fraction=1.0 (delta must be ~0); adds ~1 min")
+def validate_ghk(channel_class: str, max_dm_fraction: float, null_control: bool) -> None:
+    """Compare a real BETSE perturbation with the analytic Goldman-Hodgkin-Katz shift (~1-2 min)."""
+    from acheron.simulation.betse_model import BETSEBackendUnavailable
+    from acheron.validation.ghk import run_ghk_check
+
+    try:
+        with console.status("[bold cyan]Running BETSE and GHK..."):
+            result = run_ghk_check(channel_class, max_dm_fraction, null_control=null_control)
+    except BETSEBackendUnavailable as e:
+        console.print(f"[red]{e}[/]")
+        return
+    console.print_json(json.dumps(result))
+
+
+@validate.command("sensitivity")
+@click.option("--organism", required=True)
+@click.option("--perturbation", required=True)
+@click.option("--method", type=click.Choice(["morris", "sobol"]), default="morris", show_default=True)
+@click.option("-n", "n_samples", default=32, show_default=True, type=int)
+@click.option("--readout", default=None, help="Readout gene (default: mean abs deviation of all downstream genes)")
+def validate_sensitivity(organism: str, perturbation: str, method: str, n_samples: int,
+                         readout: str | None) -> None:
+    """SALib sensitivity of the GRN leg to its engineering dials (not cited data)."""
+    from acheron.simulation.grn_model import GRNBackendUnavailable
+    from acheron.validation.sensitivity import SensitivityBackendUnavailable, run_sensitivity
+
+    try:
+        with console.status("[bold cyan]Running sensitivity analysis..."):
+            result = run_sensitivity(organism, perturbation, method=method, n=n_samples,
+                                     readout_gene=readout)
+    except (GRNBackendUnavailable, SensitivityBackendUnavailable, ValueError) as e:
+        console.print(f"[red]{e}[/]")
+        return
+    console.print_json(json.dumps(result))
+
+
+@validate.command("gold-sample")
+@click.argument("output", type=click.Path(dir_okay=False))
+@click.option("-n", default=50, show_default=True, type=int, help="Chunks to sample")
+@click.option("--seed", default=0, show_default=True, type=int)
+def validate_gold_sample(output: str, n: int, seed: int) -> None:
+    """Write a blank labelling file of sampled chunks for a human to label."""
+    from acheron.validation.gold import sample_gold_set, write_gold_set
+    from acheron.vectorstore.store import VectorStore
+
+    try:
+        gold = sample_gold_set(VectorStore(), n, seed)
+    except ValueError as e:
+        console.print(f"[red]{e}[/]")
+        return
+    write_gold_set(gold, Path(output))
+    console.print(f"{gold['n_sampled']} chunks written to {output}. Label it by hand; do not auto-fill.")
+
+
+@validate.command("gold-score")
+@click.argument("labelled_files", nargs=-1, required=True, type=click.Path(exists=True, dir_okay=False))
+def validate_gold_score(labelled_files: tuple[str, ...]) -> None:
+    """Score one or two human-labelled gold files (precision, recall, kappa)."""
+    from acheron.validation.gold import score_gold
+
+    try:
+        result = score_gold([Path(f) for f in labelled_files])
+    except ValueError as e:
+        console.print(f"[red]{e}[/]")
+        return
+    console.print_json(json.dumps(result))
+
+
+# ======================================================================
 # INTERFACE — Nexus voice/avatar kiosk
 # ======================================================================
 @main.command()
